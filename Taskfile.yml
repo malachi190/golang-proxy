@@ -1,0 +1,81 @@
+version: '3'
+
+env:
+  PROXY_CREDS_ENV: development
+  PROXY_CREDS_PORT: 8080
+  PROXY_CREDS_DATABASE_URL: "postgres://postgres:1234@localhost:5432/proxycreds_local?sslmode=disable"
+
+tasks:
+  build:
+    desc: Build production binary
+    cmds:
+      - go build -o bin/api ./cmd/api/main.go
+
+  run:
+    desc: Run without hot reload (uses .env)
+    cmds:
+      - go run ./cmd/api/main.go
+
+  # Docker Infrastructure  
+  docker:build:
+    desc: Build application Docker image (deployment prep)
+    cmds:
+      - docker build -t proxycreds:latest .
+
+  docker:run:
+    desc: Run application in Docker container
+    cmds:
+      - docker run --rm -p 8080:8080 --env-file .env proxycreds:latest
+
+  docker:logs:
+    desc: Tail container logs
+    cmds:
+      - docker-compose logs -f
+
+  # Database Migrations (requires goose installed)
+  db:up:
+    desc: Run all pending migrations
+    cmds:
+      - goose -dir ./internal/database/migrations postgres "$PROXY_CREDS_DATABASE_URL" up
+
+  db:down:
+    desc: Rollback last migration
+    cmds:
+      - goose -dir ./internal/database/migrations postgres "$PROXY_CREDS_DATABASE_URL" down
+
+  db:reset:
+    desc: Rollback all migrations (DANGER)
+    cmds:
+      - goose -dir ./internal/database/migrations postgres "$PROXY_CREDS_DATABASE_URL" reset
+
+  db:create:
+    desc: "Create new migration (usage: task db:create NAME=create_users_table)"
+    cmds:
+      - goose -dir ./internal/database/migrations create {{.NAME}} sql
+
+  db:status:
+    desc: Check migration status
+    cmds:
+      - goose -dir ./internal/database/migrations postgres "$PROXY_CREDS_DATABASE_URL" status
+
+  db:version:
+    desc: Check current migration version
+    cmds:
+      - goose -dir ./internal/database/migrations postgres "$PROXY_CREDS_DATABASE_URL" version
+
+  # Utilities
+  generate:secret:
+    desc: Generate random JWT secret
+    silent: true
+    cmds:
+      - openssl rand -base64 32
+
+  test:
+    desc: Run tests
+    cmds:
+      - go test -race ./...
+
+  lint:
+    desc: Run linter (requires golangci-lint)
+    cmds:
+      - golangci-lint run ./...
