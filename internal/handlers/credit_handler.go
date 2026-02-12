@@ -1,22 +1,31 @@
 package handlers
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/malachi190/proxy-creds-backend/internal/middlewares"
+	"github.com/malachi190/proxy-creds-backend/internal/repositories"
 	"github.com/malachi190/proxy-creds-backend/internal/services"
 	"github.com/malachi190/proxy-creds-backend/pkg/errors"
+	"github.com/malachi190/proxy-creds-backend/pkg/validator"
 )
 
 type CreditHandler struct {
-	crs *services.CreditService
+	repos  *repositories.Repositories
+	credit *services.CreditService
+	stripe *services.StripeService
 }
 
-func NewCreditHandler(crs *services.CreditService) *CreditHandler {
-	return &CreditHandler{crs: crs}
+func NewCreditHandler(repos *repositories.Repositories, credit *services.CreditService, stripe *services.StripeService) *CreditHandler {
+	return &CreditHandler{
+		repos:  repos,
+		credit: credit,
+		stripe: stripe,
+	}
 }
 
 type balaceResponse struct {
@@ -45,7 +54,7 @@ func (h *CreditHandler) GetBalance(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	balance, err := h.crs.GetBalance(r.Context(), accountID)
+	balance, err := h.credit.GetBalance(r.Context(), accountID)
 
 	if err != nil {
 		appErrorResponse(w, err)
@@ -79,10 +88,11 @@ func (h *CreditHandler) GetHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	transactions, err := h.crs.GetTransactionHistory(r.Context(), accountID, limit, offset)
+	transactions, err := h.credit.GetTransactionHistory(r.Context(), accountID, limit, offset)
 
 	if err != nil {
-		appErrorResponse(w, err)
+		h.repos.Logger.Error().Err(err).Msg("failed to get transaction history")
+		appErrorResponse(w, errors.NewInternalError("Something went wrong"))
 		return
 	}
 
@@ -102,6 +112,60 @@ func (h *CreditHandler) GetHistory(w http.ResponseWriter, r *http.Request) {
 	}
 
 	jsonResponse(w, http.StatusOK, response)
+}
+
+type createCheckoutRequest struct {
+	Amount int64 `json:"amount" validate:"required,min=5000,max=5000000"` // ₦50 to ₦5000
+}
+
+type createCheckoutResponse struct {
+	SessionID string `json:"session_id"`
+	URL       string `json:"url"`
+	Credits   int64  `json:"credits"`
+}
+
+func (h *CreditHandler) Checkout(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	claims, ok := middlewares.UserFromContext(ctx)
+
+	if !ok {
+		appErrorResponse(w, errors.NewUnauthorizedError(""))
+		return
+	}
+
+	var req createCheckoutRequest
+
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		h.repos.Logger.Error().Err(err).Msg("failed to decode json")
+		appErrorResponse(w, errors.NewBadRequestError("invalid json"))
+		return
+	}
+
+	if err := validator.ValidateStruct(&req); err != nil {
+		h.repos.Logger.Error().Err(err).Msg("validation error")
+		appErrorResponse(w, errors.NewValidationError("validation error"))
+		return
+	}
+
+	// get user email from claims
+	email := claims.Email
+
+	amountKobo := int64(req.Amount) * 100
+
+	session, err := h.stripe.CreateCheckoutSession(claims.UserID.String(), amountKobo, email)
+
+	if err != nil {
+		h.repos.Logger.Error().Err(err).Msg("stripe error")
+		appErrorResponse(w, errors.NewInternalError("Something went wrong"))
+		return
+	}
+
+	jsonResponse(w, http.StatusOK, createCheckoutResponse{
+		SessionID: session.ID,
+		URL:       session.URL,
+		Credits:   h.stripe.CalculateCredits(amountKobo),
+	})
 }
 
 func getAccountIdFromContext(r *http.Request) (pgtype.UUID, error) {

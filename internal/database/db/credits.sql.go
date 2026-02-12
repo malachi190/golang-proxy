@@ -28,9 +28,9 @@ func (q *Queries) CompleteCreditPurchase(ctx context.Context, arg CompleteCredit
 }
 
 const createCreditAccount = `-- name: CreateCreditAccount :one
-INSERT INTO credit_accounts (user_id, balance_kobo)
+INSERT INTO credit_accounts (user_id, credit_balance)
 VALUES ($1, 0)
-RETURNING id, user_id, balance_kobo, version, updated_at, created_at
+RETURNING id, user_id, credit_balance, version, updated_at, created_at
 `
 
 func (q *Queries) CreateCreditAccount(ctx context.Context, userID pgtype.UUID) (CreditAccount, error) {
@@ -39,7 +39,7 @@ func (q *Queries) CreateCreditAccount(ctx context.Context, userID pgtype.UUID) (
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.BalanceKobo,
+		&i.CreditBalance,
 		&i.Version,
 		&i.UpdatedAt,
 		&i.CreatedAt,
@@ -48,16 +48,16 @@ func (q *Queries) CreateCreditAccount(ctx context.Context, userID pgtype.UUID) (
 }
 
 const createCreditPurchase = `-- name: CreateCreditPurchase :one
-INSERT INTO credit_purchases (account_id, stripe_checkout_session_id, amount_paid_kobo, credits_granted_kobo)
+INSERT INTO credit_purchases (account_id, stripe_checkout_session_id, amount_paid_kobo, credits_granted)
 VALUES ($1, $2, $3, $4)
-RETURNING id, account_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_paid_kobo, credits_granted_kobo, status, created_at, completed_at
+RETURNING id, account_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_paid_kobo, status, created_at, completed_at, credits_granted
 `
 
 type CreateCreditPurchaseParams struct {
 	AccountID               pgtype.UUID `json:"account_id"`
 	StripeCheckoutSessionID *string     `json:"stripe_checkout_session_id"`
 	AmountPaidKobo          int32       `json:"amount_paid_kobo"`
-	CreditsGrantedKobo      int32       `json:"credits_granted_kobo"`
+	CreditsGranted          int32       `json:"credits_granted"`
 }
 
 func (q *Queries) CreateCreditPurchase(ctx context.Context, arg CreateCreditPurchaseParams) (CreditPurchase, error) {
@@ -65,7 +65,7 @@ func (q *Queries) CreateCreditPurchase(ctx context.Context, arg CreateCreditPurc
 		arg.AccountID,
 		arg.StripeCheckoutSessionID,
 		arg.AmountPaidKobo,
-		arg.CreditsGrantedKobo,
+		arg.CreditsGranted,
 	)
 	var i CreditPurchase
 	err := row.Scan(
@@ -74,10 +74,10 @@ func (q *Queries) CreateCreditPurchase(ctx context.Context, arg CreateCreditPurc
 		&i.StripeCheckoutSessionID,
 		&i.StripePaymentIntentID,
 		&i.AmountPaidKobo,
-		&i.CreditsGrantedKobo,
 		&i.Status,
 		&i.CreatedAt,
 		&i.CompletedAt,
+		&i.CreditsGranted,
 	)
 	return i, err
 }
@@ -129,7 +129,7 @@ func (q *Queries) FailCreditPurchase(ctx context.Context, id pgtype.UUID) error 
 }
 
 const getCreditAccountByUserID = `-- name: GetCreditAccountByUserID :one
-SELECT id, user_id, balance_kobo, version, updated_at, created_at FROM credit_accounts WHERE user_id = $1
+SELECT id, user_id, credit_balance, version, updated_at, created_at FROM credit_accounts WHERE user_id = $1
 `
 
 func (q *Queries) GetCreditAccountByUserID(ctx context.Context, userID pgtype.UUID) (CreditAccount, error) {
@@ -138,7 +138,7 @@ func (q *Queries) GetCreditAccountByUserID(ctx context.Context, userID pgtype.UU
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.BalanceKobo,
+		&i.CreditBalance,
 		&i.Version,
 		&i.UpdatedAt,
 		&i.CreatedAt,
@@ -147,7 +147,7 @@ func (q *Queries) GetCreditAccountByUserID(ctx context.Context, userID pgtype.UU
 }
 
 const getCreditAccountForUpdate = `-- name: GetCreditAccountForUpdate :one
-SELECT id, user_id, balance_kobo, version, updated_at, created_at FROM credit_accounts WHERE id = $1 FOR UPDATE
+SELECT id, user_id, credit_balance, version, updated_at, created_at FROM credit_accounts WHERE id = $1 FOR UPDATE
 `
 
 func (q *Queries) GetCreditAccountForUpdate(ctx context.Context, id pgtype.UUID) (CreditAccount, error) {
@@ -156,7 +156,7 @@ func (q *Queries) GetCreditAccountForUpdate(ctx context.Context, id pgtype.UUID)
 	err := row.Scan(
 		&i.ID,
 		&i.UserID,
-		&i.BalanceKobo,
+		&i.CreditBalance,
 		&i.Version,
 		&i.UpdatedAt,
 		&i.CreatedAt,
@@ -165,7 +165,7 @@ func (q *Queries) GetCreditAccountForUpdate(ctx context.Context, id pgtype.UUID)
 }
 
 const getCreditPurchaseBySessionID = `-- name: GetCreditPurchaseBySessionID :one
-SELECT id, account_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_paid_kobo, credits_granted_kobo, status, created_at, completed_at FROM credit_purchases WHERE stripe_checkout_session_id = $1
+SELECT id, account_id, stripe_checkout_session_id, stripe_payment_intent_id, amount_paid_kobo, status, created_at, completed_at, credits_granted FROM credit_purchases WHERE stripe_checkout_session_id = $1
 `
 
 func (q *Queries) GetCreditPurchaseBySessionID(ctx context.Context, stripeCheckoutSessionID *string) (CreditPurchase, error) {
@@ -177,10 +177,29 @@ func (q *Queries) GetCreditPurchaseBySessionID(ctx context.Context, stripeChecko
 		&i.StripeCheckoutSessionID,
 		&i.StripePaymentIntentID,
 		&i.AmountPaidKobo,
-		&i.CreditsGrantedKobo,
 		&i.Status,
 		&i.CreatedAt,
 		&i.CompletedAt,
+		&i.CreditsGranted,
+	)
+	return i, err
+}
+
+const getTransactionByReference = `-- name: GetTransactionByReference :one
+SELECT id, account_id, amount_kobo, entry_type, reference_id, description, created_at FROM transactions WHERE reference_id = $1
+`
+
+func (q *Queries) GetTransactionByReference(ctx context.Context, referenceID *string) (Transaction, error) {
+	row := q.db.QueryRow(ctx, getTransactionByReference, referenceID)
+	var i Transaction
+	err := row.Scan(
+		&i.ID,
+		&i.AccountID,
+		&i.AmountKobo,
+		&i.EntryType,
+		&i.ReferenceID,
+		&i.Description,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -228,17 +247,17 @@ func (q *Queries) GetTransactionsByAccount(ctx context.Context, arg GetTransacti
 
 const updateCreditBalance = `-- name: UpdateCreditBalance :exec
 UPDATE credit_accounts 
-SET balance_kobo = balance_kobo + $2, version = version + 1, updated_at = NOW()
+SET credit_balance = credit_balance + $2, version = version + 1, updated_at = NOW()
 WHERE id = $1 AND version = $3
 `
 
 type UpdateCreditBalanceParams struct {
-	ID          pgtype.UUID `json:"id"`
-	BalanceKobo int32       `json:"balance_kobo"`
-	Version     int32       `json:"version"`
+	ID            pgtype.UUID `json:"id"`
+	CreditBalance int32       `json:"credit_balance"`
+	Version       int32       `json:"version"`
 }
 
 func (q *Queries) UpdateCreditBalance(ctx context.Context, arg UpdateCreditBalanceParams) error {
-	_, err := q.db.Exec(ctx, updateCreditBalance, arg.ID, arg.BalanceKobo, arg.Version)
+	_, err := q.db.Exec(ctx, updateCreditBalance, arg.ID, arg.CreditBalance, arg.Version)
 	return err
 }

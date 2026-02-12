@@ -35,6 +35,7 @@ type Querier interface {
 	GetRequestLogsByAPIKey(ctx context.Context, arg GetRequestLogsByAPIKeyParams) ([]RequestLog, error)
 	GetRequestLogsByProxy(ctx context.Context, arg GetRequestLogsByProxyParams) ([]RequestLog, error)
 	GetTotalCreditsDeductedByProxy(ctx context.Context, proxyID pgtype.UUID) (interface{}, error)
+	GetTransactionByReference(ctx context.Context, referenceID *string) (Transaction, error)
 	GetTransactionsByAccount(ctx context.Context, arg GetTransactionsByAccountParams) ([]Transaction, error)
 	GetUserByEmail(ctx context.Context, email string) (User, error)
 	GetUserByGithubID(ctx context.Context, githubID *string) (User, error)

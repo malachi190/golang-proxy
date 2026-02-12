@@ -16,7 +16,14 @@ UPDATE api_keys SET is_active = false WHERE id = $1;
 UPDATE api_keys SET last_used_at = NOW() WHERE id = $1;
 
 -- name: GetActiveAPIKeyByHash :one
-SELECT ak.*, p.id as proxy_id, p.target_url, p.cost_per_request_kobo, p.rate_limit_rps, p.owner_id
+SELECT 
+    ak.*,
+    p.target_url,
+    p.cost_per_request_kobo,
+    p.rate_limit_rps,
+    p.owner_id
 FROM api_keys ak
 JOIN proxies p ON ak.proxy_id = p.id
-WHERE ak.key_hash = $1 AND ak.is_active = true AND p.is_active = true;
+WHERE ak.key_hash = $1 
+AND ak.is_active = true 
+AND p.is_active = true;

@@ -1,5 +1,5 @@
 -- name: CreateCreditAccount :one
-INSERT INTO credit_accounts (user_id, balance_kobo)
+INSERT INTO credit_accounts (user_id, credit_balance)
 VALUES ($1, 0)
 RETURNING *;
 
@@ -11,7 +11,7 @@ SELECT * FROM credit_accounts WHERE id = $1 FOR UPDATE;
 
 -- name: UpdateCreditBalance :exec
 UPDATE credit_accounts 
-SET balance_kobo = balance_kobo + $2, version = version + 1, updated_at = NOW()
+SET credit_balance = credit_balance + $2, version = version + 1, updated_at = NOW()
 WHERE id = $1 AND version = $3;
 
 -- name: CreateTransaction :one
@@ -25,8 +25,11 @@ WHERE account_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3;
 
+-- name: GetTransactionByReference :one
+SELECT * FROM transactions WHERE reference_id = $1;
+
 -- name: CreateCreditPurchase :one
-INSERT INTO credit_purchases (account_id, stripe_checkout_session_id, amount_paid_kobo, credits_granted_kobo)
+INSERT INTO credit_purchases (account_id, stripe_checkout_session_id, amount_paid_kobo, credits_granted)
 VALUES ($1, $2, $3, $4)
 RETURNING *;
 

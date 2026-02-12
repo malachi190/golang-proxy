@@ -24,7 +24,7 @@ func NewCreditService(repos *repositories.Repositories) *CreditService {
 	}
 }
 
-// GetBalance returns current balance, cached in Redis for speed
+// GetBalance returns current credit balance, cached in Redis for speed
 func (s *CreditService) GetBalance(ctx context.Context, accountID pgtype.UUID) (int64, error) {
 	// try getting from cache first
 	key := fmt.Sprintf("balance:%s", accountID)
@@ -42,9 +42,9 @@ func (s *CreditService) GetBalance(ctx context.Context, accountID pgtype.UUID) (
 	}
 
 	// now store in cache (ttl 10 mins)
-	s.redis.Set(ctx, key, account.BalanceKobo, 10*time.Minute)
+	s.redis.Set(ctx, key, account.CreditBalance, 10*time.Minute)
 
-	return int64(account.BalanceKobo), nil
+	return int64(account.CreditBalance), nil
 }
 
 // HasSufficientBalance fast check for gateway (no cache)
@@ -59,7 +59,7 @@ func (s *CreditService) HasSufficientBalance(ctx context.Context, accountID pgty
 }
 
 // DeductCredits atomic debit with optimistic locking
-func (s *CreditService) DeductCredits(ctx context.Context, accountID pgtype.UUID, amount int64, referenceID string) error {
+func (s *CreditService) DeductCredits(ctx context.Context, accountID pgtype.UUID, amount int64, credits int32, referenceID string) error {
 	if amount <= 0 {
 		return errors.NewValidationError("amount must be positive number")
 	}
@@ -73,7 +73,7 @@ func (s *CreditService) DeductCredits(ctx context.Context, accountID pgtype.UUID
 		}
 
 		// check balance
-		if account.BalanceKobo < int32(amount) {
+		if account.CreditBalance < int32(credits) {
 			return errors.ErrInsufficientFunds()
 		}
 
@@ -94,9 +94,9 @@ func (s *CreditService) DeductCredits(ctx context.Context, accountID pgtype.UUID
 
 		// update balance with version check (optimistic locking)
 		err = r.Queries.UpdateCreditBalance(ctx, db.UpdateCreditBalanceParams{
-			ID:          accountID,
-			BalanceKobo: -int32(amount),
-			Version:     account.Version,
+			ID:            accountID,
+			CreditBalance: -int32(credits),
+			Version:       account.Version,
 		})
 
 		if err != nil {
@@ -109,15 +109,20 @@ func (s *CreditService) DeductCredits(ctx context.Context, accountID pgtype.UUID
 }
 
 // TopUpAccount adds credits (idempotent via referenceID)
-func (s *CreditService) TopUpAccount(ctx context.Context, accountID pgtype.UUID, amount int64, referenceID string) error {
+func (s *CreditService) TopUpAccount(ctx context.Context, accountID pgtype.UUID, amount int64, credits int32, referenceID string) error {
 	if amount <= 0 {
 		return errors.NewValidationError("amount must be positive number")
 	}
 
 	return s.repos.WithTransaction(ctx, func(r *repositories.Repositories) error {
 		// Check if already processed (idempotency)
-		// In production, check transactions for referenceID first
+		exists, _ := s.repos.Queries.GetTransactionByReference(ctx, &referenceID)
 
+		if exists.ID.Valid {
+			return nil
+		}
+
+		// In production, check transactions for referenceID first
 		account, err := r.Queries.GetCreditAccountForUpdate(ctx, accountID)
 
 		if err != nil {
@@ -141,9 +146,9 @@ func (s *CreditService) TopUpAccount(ctx context.Context, accountID pgtype.UUID,
 
 		// update balance
 		err = r.Queries.UpdateCreditBalance(ctx, db.UpdateCreditBalanceParams{
-			ID:          accountID,
-			BalanceKobo: int32(amount),
-			Version:     account.Version,
+			ID:            accountID,
+			CreditBalance: int32(credits),
+			Version:       account.Version,
 		})
 
 		if err != nil {
@@ -162,7 +167,22 @@ func (s *CreditService) TopUpAccount(ctx context.Context, accountID pgtype.UUID,
 func (s *CreditService) GetTransactionHistory(ctx context.Context, accountID pgtype.UUID, limit int32, offset int32) ([]db.Transaction, error) {
 	return s.repos.Queries.GetTransactionsByAccount(ctx, db.GetTransactionsByAccountParams{
 		AccountID: accountID,
-		Limit: limit,
-		Offset: offset,
+		Limit:     limit,
+		Offset:    offset,
 	})
+}
+
+// Webhook methods
+func (s *CreditService) IsWebhookProcessed(ctx context.Context, eventID string) (bool, error) {
+	return s.repos.Queries.IsWebhookProcessed(ctx, eventID)
+}
+
+func (s *CreditService) CreateWebhookRecord(ctx context.Context, eventID, provider, eventType string) error {
+	_, err := s.repos.Queries.CreateWebhookEvent(ctx, db.CreateWebhookEventParams{
+		Provider:  provider,
+		EventID:   eventID,
+		EventType: eventID,
+	})
+
+	return err
 }

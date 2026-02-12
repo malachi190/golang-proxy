@@ -20,3 +20,4 @@ DELETE FROM proxies WHERE id = $1;
 
 -- name: GetActiveProxyByID :one
 SELECT * FROM proxies WHERE id = $1 AND is_active = true;
+

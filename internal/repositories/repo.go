@@ -6,6 +6,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/malachi190/proxy-creds-backend/internal/config"
 	"github.com/malachi190/proxy-creds-backend/internal/database/db"
 	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog"
@@ -16,14 +17,16 @@ type Repositories struct {
 	DB      db.DBTX
 	Redis   *redis.Client
 	Logger  zerolog.Logger
+	Config  *config.Config
 }
 
-func New(dbConn db.DBTX, redis *redis.Client, log zerolog.Logger) *Repositories {
+func New(dbConn db.DBTX, redis *redis.Client, log zerolog.Logger, cfg *config.Config) *Repositories {
 	return &Repositories{
 		Queries: db.New(dbConn),
 		DB:      dbConn,
 		Redis:   redis,
 		Logger:  log,
+		Config:  cfg,
 	}
 }
 

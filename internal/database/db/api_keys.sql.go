@@ -99,10 +99,17 @@ func (q *Queries) GetAPIKeysByProxy(ctx context.Context, proxyID pgtype.UUID) ([
 }
 
 const getActiveAPIKeyByHash = `-- name: GetActiveAPIKeyByHash :one
-SELECT ak.id, ak.proxy_id, ak.key_hash, ak.key_prefix, ak.name, ak.is_active, ak.last_used_at, ak.created_at, p.id as proxy_id, p.target_url, p.cost_per_request_kobo, p.rate_limit_rps, p.owner_id
+SELECT 
+    ak.id, ak.proxy_id, ak.key_hash, ak.key_prefix, ak.name, ak.is_active, ak.last_used_at, ak.created_at,
+    p.target_url,
+    p.cost_per_request_kobo,
+    p.rate_limit_rps,
+    p.owner_id
 FROM api_keys ak
 JOIN proxies p ON ak.proxy_id = p.id
-WHERE ak.key_hash = $1 AND ak.is_active = true AND p.is_active = true
+WHERE ak.key_hash = $1 
+AND ak.is_active = true 
+AND p.is_active = true
 `
 
 type GetActiveAPIKeyByHashRow struct {
@@ -114,7 +121,6 @@ type GetActiveAPIKeyByHashRow struct {
 	IsActive           bool               `json:"is_active"`
 	LastUsedAt         pgtype.Timestamptz `json:"last_used_at"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
-	ProxyID_2          pgtype.UUID        `json:"proxy_id_2"`
 	TargetUrl          string             `json:"target_url"`
 	CostPerRequestKobo int32              `json:"cost_per_request_kobo"`
 	RateLimitRps       int32              `json:"rate_limit_rps"`
@@ -133,7 +139,6 @@ func (q *Queries) GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (Ge
 		&i.IsActive,
 		&i.LastUsedAt,
 		&i.CreatedAt,
-		&i.ProxyID_2,
 		&i.TargetUrl,
 		&i.CostPerRequestKobo,
 		&i.RateLimitRps,

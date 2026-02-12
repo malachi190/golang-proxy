@@ -7,15 +7,23 @@ import (
 )
 
 type Handler struct {
-	Health *HealthHandler
-	Credit *CreditHandler
-	Auth   *AuthHandler
+	Health  *HealthHandler
+	Credit  *CreditHandler
+	Auth    *AuthHandler
+	Webhook *WebhookHandler
+	Gateway *GatewayHandler
+	ApiKey  *ApiKeyHandler
+	Proxy   *ProxyHandler
 }
 
 func NewHandler(repos *repositories.Repositories, service *services.Service, cfg *config.Config) *Handler {
 	return &Handler{
-		Health: NewHealthHandler(repos),
-		Credit: NewCreditHandler(service.Credit),
-		Auth:   NewAuthHandler(repos, service.Auth, cfg),
+		Health:  NewHealthHandler(repos),
+		Credit:  NewCreditHandler(repos, service.Credit, service.Stripe),
+		Auth:    NewAuthHandler(repos, service.Auth, cfg),
+		Webhook: NewWebhookHandler(repos, service.Stripe, service.Credit),
+		Gateway: NewGatewayHandler(repos, service.Credit, service.Stripe),
+		ApiKey:  NewApiKeyHandler(repos),
+		Proxy:   NewProxyHandler(repos),
 	}
 }

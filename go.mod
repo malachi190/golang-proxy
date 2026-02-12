@@ -6,6 +6,7 @@ require github.com/knadh/koanf/v2 v2.3.2
 
 require (
 	github.com/golang-jwt/jwt/v5 v5.3.1 // indirect
+	github.com/stripe/stripe-go/v84 v84.3.0 // indirect
 	golang.org/x/oauth2 v0.34.0 // indirect
 )
 

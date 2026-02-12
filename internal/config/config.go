@@ -11,6 +11,11 @@ import (
 	"github.com/knadh/koanf/v2"
 )
 
+type AllowedOrigins struct {
+	Local      string `koanf:"ORIGIN_LOCAL" validate:"required"`
+	Production string `koanf:"ORIGIN_PRODUCTION" validate:"required"`
+}
+
 type Config struct {
 	PORT                  int    `koanf:"PORT" validate:"required"`
 	Environment           string `koanf:"ENV" validate:"oneof=development staging production"`
@@ -24,6 +29,7 @@ type Config struct {
 	LogDirectory          string `koanf:"LOG_DIRECTORY" default:"./logs"`
 	GithubClientID        string `koanf:"GITHUB_CLIENT_ID" validate:"required"`
 	GithubClientSecret    string `koanf:"GITHUB_CLIENT_SECRET" validate:"required"`
+	Origins               AllowedOrigins 
 }
 
 func Load() *Config {

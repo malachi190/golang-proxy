@@ -22,12 +22,12 @@ type ApiKey struct {
 }
 
 type CreditAccount struct {
-	ID          pgtype.UUID        `json:"id"`
-	UserID      pgtype.UUID        `json:"user_id"`
-	BalanceKobo int32              `json:"balance_kobo"`
-	Version     int32              `json:"version"`
-	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
-	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ID            pgtype.UUID        `json:"id"`
+	UserID        pgtype.UUID        `json:"user_id"`
+	CreditBalance int32              `json:"credit_balance"`
+	Version       int32              `json:"version"`
+	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 }
 
 type CreditPurchase struct {
@@ -36,10 +36,10 @@ type CreditPurchase struct {
 	StripeCheckoutSessionID *string            `json:"stripe_checkout_session_id"`
 	StripePaymentIntentID   *string            `json:"stripe_payment_intent_id"`
 	AmountPaidKobo          int32              `json:"amount_paid_kobo"`
-	CreditsGrantedKobo      int32              `json:"credits_granted_kobo"`
 	Status                  string             `json:"status"`
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
 	CompletedAt             pgtype.Timestamptz `json:"completed_at"`
+	CreditsGranted          int32              `json:"credits_granted"`
 }
 
 type Proxy struct {

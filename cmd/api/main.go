@@ -13,6 +13,7 @@ import (
 	"github.com/malachi190/proxy-creds-backend/internal/config"
 	"github.com/malachi190/proxy-creds-backend/internal/database"
 	"github.com/malachi190/proxy-creds-backend/internal/handlers"
+	"github.com/malachi190/proxy-creds-backend/internal/middlewares"
 	"github.com/malachi190/proxy-creds-backend/internal/repositories"
 	"github.com/malachi190/proxy-creds-backend/internal/router"
 	"github.com/malachi190/proxy-creds-backend/internal/services"
@@ -47,19 +48,22 @@ func main() {
 	log.Println("redis connected")
 
 	// setup repositories
-	repos := repositories.New(pg.Pool, redis.Client, *appLogger)
+	repos := repositories.New(pg.Pool, redis.Client, *appLogger, cfg)
 
 	// services
-	service := services.NewService(repos, cfg.JWTSecret)
+	service := services.NewService(repos, cfg)
 
 	// handlers
 	handlers := handlers.NewHandler(repos, service, cfg)
+
+	// middlewares
+	middleware := middlewares.NewMiddleware(cfg, repos, service) 
 
 	// graceful shutdown
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	r := router.NewRouter(handlers, cfg.JWTSecret)
+	r := router.NewRouter(handlers, middleware, cfg)
 
 	srv := &http.Server{
 		Addr:         ":" + strconv.Itoa(cfg.PORT),
