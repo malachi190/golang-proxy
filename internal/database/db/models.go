@@ -52,6 +52,7 @@ type Proxy struct {
 	IsActive           bool               `json:"is_active"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt          pgtype.Timestamptz `json:"updated_at"`
+	DocumentationUrl   *string            `json:"documentation_url"`
 }
 
 type RequestLog struct {

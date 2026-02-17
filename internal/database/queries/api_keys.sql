@@ -9,6 +9,19 @@ SELECT * FROM api_keys WHERE key_hash = $1;
 -- name: GetAPIKeysByProxy :many
 SELECT * FROM api_keys WHERE proxy_id = $1 ORDER BY created_at DESC;
 
+-- name: GetAPIKeyByPrefix :one
+SELECT 
+    ak.*,
+    p.target_url,
+    p.cost_per_request_kobo,
+    p.rate_limit_rps,
+    p.owner_id
+FROM api_keys ak
+JOIN proxies p ON ak.proxy_id = p.id
+WHERE ak.key_prefix = $1 
+AND ak.is_active = true 
+AND p.is_active = true;
+
 -- name: RevokeAPIKey :exec
 UPDATE api_keys SET is_active = false WHERE id = $1;
 
@@ -27,3 +40,4 @@ JOIN proxies p ON ak.proxy_id = p.id
 WHERE ak.key_hash = $1 
 AND ak.is_active = true 
 AND p.is_active = true;
+

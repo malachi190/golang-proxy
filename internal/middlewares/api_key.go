@@ -27,12 +27,25 @@ func (m *ApiKeyMiddleware) ApiKeyAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		apiKey, err := m.repos.Queries.GetActiveAPIKeyByHash(r.Context(), hashKey(key))
+		// fetch api key by prefix
+		prefix := key[:12]
+		apiKey, err := m.repos.Queries.GetAPIKeyByPrefix(r.Context(), prefix)
 
 		if err != nil {
 			errors.ErrInvalidAPIKey().HTTPError(w)
 			return
 		}
+
+		// compare api key with hash string
+		err = bcrypt.CompareHashAndPassword([]byte(apiKey.KeyHash), []byte(key))
+
+		if err != nil {
+			errors.ErrInvalidAPIKey().HTTPError(w)
+			return
+		}
+
+		// update last used
+		go m.repos.Queries.UpdateAPIKeyLastUsed(r.Context(), apiKey.ID)
 
 		// store in context
 		ctx := context.WithValue(r.Context(), "api_key", apiKey)
@@ -40,13 +53,3 @@ func (m *ApiKeyMiddleware) ApiKeyAuth(next http.Handler) http.Handler {
 	})
 }
 
-func hashKey(key string) string {
-	// hash the key using bcrypt
-	str, err := bcrypt.GenerateFromPassword([]byte(key), bcrypt.DefaultCost)
-
-	if err != nil {
-		return ""
-	}
-
-	return string(str)
-}

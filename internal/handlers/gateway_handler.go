@@ -7,6 +7,7 @@ import (
 	"net/http/httputil"
 	"net/netip"
 	"net/url"
+	"strings"
 	"time"
 
 	"github.com/malachi190/proxy-creds-backend/internal/database/db"
@@ -34,62 +35,98 @@ type responseRecoder struct {
 	statusCode int
 }
 
-func (h *GatewayHandler) ProxyRequest(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	apiKey := ctx.Value("api_key").(db.GetActiveAPIKeyByHashRow)
+func (h *GatewayHandler) ProxyRequest() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := r.Context()
+		apiKey := ctx.Value("api_key").(db.GetAPIKeyByPrefixRow)
 
-	// parse target url
-	target, err := url.Parse(apiKey.TargetUrl)
+		// get target path from query param
+		targetPath := r.URL.Query().Get("path")
 
-	if err != nil {
-		h.repos.Logger.Error().Err(err).Msg("url parse error")
-		errors.NewInternalError("Something went wrong").HTTPError(w)
-		return
-	}
-
-	// create reverse proxy
-	proxy := httputil.NewSingleHostReverseProxy(target)
-
-	proxy.Director = func(req *http.Request) {
-		req.URL.Scheme = target.Scheme
-		req.URL.Host = target.Host
-		req.Host = target.Host
-		req.URL.Path = r.URL.Path
-		req.URL.RawQuery = r.URL.RawQuery
-
-		// strip our headers
-		req.Header.Del("X-API-Key")
-	}
-
-	// capture response and store in request logs
-	start := time.Now()
-
-	recorder := &responseRecoder{ResponseWriter: w, statusCode: http.StatusOK}
-
-	proxy.ModifyResponse = func(resp *http.Response) error {
-		// log request asynchronously
-		go h.logRequest(ctx, apiKey, r, int32(recorder.statusCode), start)
-
-		// deduct credits on success (2xx-4xx, not 5xx)
-		if resp.StatusCode < 500 {
-			go h.deductCredit(ctx, apiKey, r.URL.Path)
+		if targetPath == "" {
+			targetPath = "/"
 		}
 
-		return nil
-	}
+		// parse target url
+		targetUrl, err := url.Parse(apiKey.TargetUrl)
 
-	proxy.ServeHTTP(recorder, r)
+		if err != nil {
+			h.repos.Logger.Error().Err(err).Msg("invalid target url")
+			errors.NewInternalError("Something went wrong").HTTPError(w)
+			return
+		}
+
+		// build full target url
+		targetQuery := r.URL.Query()
+		targetQuery.Del("path") // remove our path para
+
+		// create reverse proxy
+		proxy := &httputil.ReverseProxy{
+			Director: func(req *http.Request) {
+				req.URL.Scheme = targetUrl.Scheme
+				req.URL.Host = targetUrl.Host
+				req.Host = targetUrl.Host
+				req.URL.Path = singleJoiningSlash(targetUrl.Path, targetPath)
+				req.URL.RawQuery = targetQuery.Encode()
+				// strip our headers
+				req.Header.Del("X-API-Key")
+				req.Header.Del("Authorization")
+			},
+		}
+
+		// capture response and store in request logs
+		start := time.Now()
+
+		bgCtx := context.Background()
+
+		recorder := &responseRecoder{ResponseWriter: w, statusCode: http.StatusOK}
+
+		proxy.ModifyResponse = func(resp *http.Response) error {
+			// log request asynchronously
+			go h.logRequest(bgCtx, apiKey, r, int32(recorder.statusCode), start)
+
+			// deduct credits on success (2xx-4xx, not 5xx)
+			if resp.StatusCode < 500 {
+				go h.deductCredit(bgCtx, apiKey, targetPath)
+			}
+
+			return nil
+		}
+
+		proxy.ServeHTTP(recorder, r)
+	})
+
 }
 
 // Helpers
-func (h *GatewayHandler) deductCredit(ctx context.Context, apiKey db.GetActiveAPIKeyByHashRow, path string) {
+func (h *GatewayHandler) deductCredit(ctx context.Context, apiKey db.GetAPIKeyByPrefixRow, path string) {
 	credits := h.stripe.CalculateCredits(int64(apiKey.CostPerRequestKobo))
-	if err := h.credit.DeductCredits(ctx, apiKey.OwnerID, int64(apiKey.CostPerRequestKobo), int32(credits), path); err != nil {
+
+	creditAccount, err := h.repos.Queries.GetCreditAccountByUserID(ctx, apiKey.OwnerID)
+
+	if err != nil {
+		h.repos.Logger.Error().Err(err).Msg("failed to fetch credit account")
+	}
+
+	if err := h.credit.DeductCredits(ctx, creditAccount.ID, int64(apiKey.CostPerRequestKobo), int32(credits), path); err != nil {
 		h.repos.Logger.Error().Err(err).Msg("failed to deduct credits")
 	}
 }
 
-func (h *GatewayHandler) logRequest(ctx context.Context, apiKey db.GetActiveAPIKeyByHashRow, r *http.Request, status int32, start time.Time) {
+// Helper to avoid double slashes
+func singleJoiningSlash(a, b string) string {
+	aslash := strings.HasSuffix(a, "/")
+	bslash := strings.HasPrefix(b, "/")
+	switch {
+	case aslash && bslash:
+		return a + b[1:]
+	case !aslash && !bslash:
+		return a + "/" + b
+	}
+	return a + b
+}
+
+func (h *GatewayHandler) logRequest(ctx context.Context, apiKey db.GetAPIKeyByPrefixRow, r *http.Request, status int32, start time.Time) {
 	duration := time.Since(start).Milliseconds()
 	d := int32(duration)
 

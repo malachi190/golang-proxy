@@ -2,6 +2,7 @@ package config
 
 import (
 	"log"
+	"strings"
 
 	"github.com/go-playground/validator/v10"
 	"github.com/joho/godotenv"
@@ -12,24 +13,24 @@ import (
 )
 
 type AllowedOrigins struct {
-	Local      string `koanf:"ORIGIN_LOCAL" validate:"required"`
-	Production string `koanf:"ORIGIN_PRODUCTION" validate:"required"`
+	Local      string `koanf:"local" validate:"required"`
+	Production string `koanf:"production" validate:"required"`
 }
 
 type Config struct {
-	PORT                  int    `koanf:"PORT" validate:"required"`
-	Environment           string `koanf:"ENV" validate:"oneof=development staging production"`
-	DatabaseURL           string `koanf:"DATABASE_URL" validate:"required,url"`
-	RedisURL              string `koanf:"REDIS_URL" validate:"required,url"`
-	StripeSecretKey       string `koanf:"STRIPE_SECRET_KEY" validate:"required"`
-	StripeWebhookSecret   string `koanf:"STRIPE_WEBHOOK_SECRET" validate:"required"`
-	JWTSecret             string `koanf:"JWT_SECRET" validate:"required,min=32"`
-	KeySalt               string `koanf:"API_KEY_SALT" validate:"required"`
-	EnableDetailedLogging bool   `koanf:"ENABLE_DETAILED_LOGGING" default:"false"`
-	LogDirectory          string `koanf:"LOG_DIRECTORY" default:"./logs"`
-	GithubClientID        string `koanf:"GITHUB_CLIENT_ID" validate:"required"`
-	GithubClientSecret    string `koanf:"GITHUB_CLIENT_SECRET" validate:"required"`
-	Origins               AllowedOrigins 
+	PORT                  int            `koanf:"PORT" validate:"required"`
+	Environment           string         `koanf:"ENV" validate:"oneof=development staging production"`
+	DatabaseURL           string         `koanf:"DATABASE_URL" validate:"required,url"`
+	RedisURL              string         `koanf:"REDIS_URL" validate:"required,url"`
+	StripeSecretKey       string         `koanf:"STRIPE_SECRET_KEY" validate:"required"`
+	StripeWebhookSecret   string         `koanf:"STRIPE_WEBHOOK_SECRET" validate:"required"`
+	JWTSecret             string         `koanf:"JWT_SECRET" validate:"required,min=32"`
+	KeySalt               string         `koanf:"API_KEY_SALT" validate:"required"`
+	EnableDetailedLogging bool           `koanf:"ENABLE_DETAILED_LOGGING" default:"false"`
+	LogDirectory          string         `koanf:"LOG_DIRECTORY" default:"./logs"`
+	GithubClientID        string         `koanf:"GITHUB_CLIENT_ID" validate:"required"`
+	GithubClientSecret    string         `koanf:"GITHUB_CLIENT_SECRET" validate:"required"`
+	Origins               AllowedOrigins `koanf:"ORIGIN"`
 }
 
 func Load() *Config {
@@ -43,7 +44,9 @@ func Load() *Config {
 	}
 
 	// Load environment variables
-	if err := k.Load(env.Provider("PROXY_CREDS", ".", nil), nil); err != nil {
+	if err := k.Load(env.Provider("", ".", func(s string) string {
+		return strings.Replace(strings.ToLower(s), "_", ".", -1)
+	}), nil); err != nil {
 		log.Fatalf("[config] error loading env vars: %v", err)
 	}
 

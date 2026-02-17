@@ -10,6 +10,7 @@ import (
 	"github.com/malachi190/proxy-creds-backend/internal/middlewares"
 	"github.com/malachi190/proxy-creds-backend/internal/repositories"
 	"github.com/malachi190/proxy-creds-backend/pkg/errors"
+	"github.com/malachi190/proxy-creds-backend/pkg/utils"
 	"github.com/malachi190/proxy-creds-backend/pkg/validator"
 )
 
@@ -24,8 +25,9 @@ func NewProxyHandler(repos *repositories.Repositories) *ProxyHandler {
 type createProxyRequest struct {
 	Name               string `json:"name" validate:"required"`
 	TargetURL          string `json:"target_url" validate:"required,url"`
-	CostPerRequestKobo int32  `json:"cost_per_request_kobo" validate:"min=0 max=10000"`
-	RateLimitRps       int32  `json:"rate_limit_rps" validate:"min=0 max=1000"`
+	CostPerRequestKobo int32  `json:"cost_per_request_kobo" validate:"required,min=100"`
+	RateLimitRps       int32  `json:"rate_limit_rps" validate:"required"`
+	DocumentationUrl   string `json:"documentation_url"`
 }
 
 func (h *ProxyHandler) CreateProxy(w http.ResponseWriter, r *http.Request) {
@@ -48,16 +50,17 @@ func (h *ProxyHandler) CreateProxy(w http.ResponseWriter, r *http.Request) {
 
 	// validate request
 	if err := validator.ValidateStruct(&req); err != nil {
-		appErrorResponse(w, errors.NewValidationError("validation error"))
+		appErrorResponse(w, errors.NewValidationError(err.Error()))
 		return
 	}
 
 	proxy, err := h.repos.Queries.CreateProxy(ctx, db.CreateProxyParams{
-		OwnerID:            claims.UserID,
+		OwnerID:            utils.UUIDToPgtype(claims.UserID),
 		Name:               req.Name,
 		TargetUrl:          req.TargetURL,
 		CostPerRequestKobo: req.CostPerRequestKobo,
 		RateLimitRps:       req.RateLimitRps,
+		DocumentationUrl:   &req.DocumentationUrl,
 	})
 
 	if err != nil {
@@ -79,7 +82,7 @@ func (h *ProxyHandler) GetProxies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	proxies, err := h.repos.Queries.GetProxiesByOwner(ctx, claims.UserID)
+	proxies, err := h.repos.Queries.GetProxiesByOwner(ctx, utils.UUIDToPgtype(claims.UserID))
 
 	if err != nil {
 		h.repos.Logger.Error().Err(err).Msg("failed to get proxies")
@@ -117,7 +120,9 @@ func (h *ProxyHandler) GetProxy(w http.ResponseWriter, r *http.Request) {
 	// verify ownership
 	claims, _ := middlewares.UserFromContext(ctx)
 
-	if claims.UserID != proxy.OwnerID {
+	ownerID, _ := utils.PgtypeToUUID(proxy.OwnerID)
+
+	if claims.UserID != ownerID {
 		appErrorResponse(w, errors.NewBadRequestError("not your proxy"))
 		return
 	}
@@ -126,10 +131,11 @@ func (h *ProxyHandler) GetProxy(w http.ResponseWriter, r *http.Request) {
 }
 
 type updateProxyRequest struct {
-	Name               *string `json:"name,omitempty" validate:"omitempty,min=3,max=100"`
+	Name               *string `json:"name,omitempty" validate:"omitempty"`
 	TargetURL          *string `json:"target_url,omitempty" validate:"omitempty,url"`
-	CostPerRequestKobo *int32  `json:"cost_per_request_kobo,omitempty" validate:"omitempty,min=0,max=10000"`
-	RateLimitRps       *int32  `json:"rate_limit_rps,omitempty" validate:"omitempty,min=1,max=1000"`
+	CostPerRequestKobo *int32  `json:"cost_per_request_kobo,omitempty" validate:"omitempty"`
+	RateLimitRps       *int32  `json:"rate_limit_rps,omitempty" validate:"omitempty"`
+	DocumentationUrl   *string `json:"documentation_url,omitempty"`
 	IsActive           *bool   `json:"is_active,omitempty"`
 }
 
@@ -138,10 +144,7 @@ func (h *ProxyHandler) UpdateProxy(w http.ResponseWriter, r *http.Request) {
 
 	proxyIdStr := chi.URLParam(r, "id")
 
-	// parse to pgtype.UUID
-	var proxyID pgtype.UUID
-
-	err := proxyID.Scan(proxyIdStr)
+	proxyID, err := utils.StringToPgtype(proxyIdStr)
 
 	if err != nil {
 		h.repos.Logger.Error().Err(err).Msg("proxy error")
@@ -157,7 +160,8 @@ func (h *ProxyHandler) UpdateProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	claims, _ := middlewares.UserFromContext(ctx)
-	if proxy.OwnerID != claims.UserID {
+
+	if proxy.OwnerID != utils.UUIDToPgtype(claims.UserID) {
 		appErrorResponse(w, errors.NewForbiddenError("not your proxy"))
 		return
 	}
@@ -181,6 +185,7 @@ func (h *ProxyHandler) UpdateProxy(w http.ResponseWriter, r *http.Request) {
 		TargetUrl:          proxy.TargetUrl,
 		CostPerRequestKobo: proxy.CostPerRequestKobo,
 		RateLimitRps:       proxy.RateLimitRps,
+		DocumentationUrl:   proxy.DocumentationUrl,
 		IsActive:           proxy.IsActive,
 	}
 
@@ -195,6 +200,9 @@ func (h *ProxyHandler) UpdateProxy(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.RateLimitRps != nil {
 		params.RateLimitRps = *req.RateLimitRps
+	}
+	if req.DocumentationUrl != nil {
+		params.DocumentationUrl = req.DocumentationUrl
 	}
 	if req.IsActive != nil {
 		params.IsActive = *req.IsActive
@@ -216,9 +224,7 @@ func (h *ProxyHandler) DeleteProxy(w http.ResponseWriter, r *http.Request) {
 	proxyIdStr := chi.URLParam(r, "id")
 
 	// parse to pgtype.UUID
-	var proxyID pgtype.UUID
-
-	err := proxyID.Scan(proxyIdStr)
+	proxyID, err := utils.StringToPgtype(proxyIdStr)
 
 	if err != nil {
 		h.repos.Logger.Error().Err(err).Msg("proxy error")
@@ -234,7 +240,7 @@ func (h *ProxyHandler) DeleteProxy(w http.ResponseWriter, r *http.Request) {
 	}
 
 	claims, _ := middlewares.UserFromContext(ctx)
-	if proxy.OwnerID != claims.UserID {
+	if proxy.OwnerID != utils.UUIDToPgtype(claims.UserID) {
 		appErrorResponse(w, errors.NewForbiddenError("not your proxy"))
 		return
 	}

@@ -22,7 +22,7 @@ func NewRateLimitMiddleware(repos *repositories.Repositories) *RateLimitMiddlewa
 
 func (m *RateLimitMiddleware) RateLimit(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Context().Value("api_key").(db.GetActiveAPIKeyByHashRow)
+		apiKey := r.Context().Value("api_key").(db.GetAPIKeyByPrefixRow)
 
 		allowed := m.checkRateLimit(r.Context(), apiKey.ID, apiKey.RateLimitRps)
 

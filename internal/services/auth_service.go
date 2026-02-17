@@ -1,10 +1,11 @@
 package services
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
 	"github.com/malachi190/proxy-creds-backend/internal/database/db"
 )
 
@@ -17,17 +18,22 @@ func NewAuthService(secret string) *AuthService {
 }
 
 type UserClaims struct {
-	UserID   pgtype.UUID `json:"user_id"`
-	Email    string      `json:"email"`
-	GithubID string      `json:"github_id"`
+	UserID uuid.UUID `json:"user_id"`
+	Email  string    `json:"email"`
 	*jwt.RegisteredClaims
 }
 
 func (s *AuthService) GenerateToken(user db.User) (string, error) {
+	// convert pgtype.UUID to uuid
+	userID, err := uuid.FromBytes(user.ID.Bytes[:])
+
+	if err != nil {
+		return "", fmt.Errorf("invalid user ID: %w", err)
+	}
+
 	claims := UserClaims{
-		UserID:   user.ID,
-		Email:    user.Email,
-		GithubID: *user.GithubID,
+		UserID: userID,
+		Email:  user.Email,
 		RegisteredClaims: &jwt.RegisteredClaims{
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(24 * time.Hour)),
 			IssuedAt:  jwt.NewNumericDate(time.Now()),

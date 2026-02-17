@@ -6,10 +6,10 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/malachi190/proxy-creds-backend/internal/repositories"
 	"github.com/malachi190/proxy-creds-backend/internal/services"
 	"github.com/malachi190/proxy-creds-backend/pkg/errors"
+	"github.com/malachi190/proxy-creds-backend/pkg/utils"
 	"github.com/stripe/stripe-go/v84"
 )
 
@@ -64,6 +64,8 @@ func (h *WebhookHandler) HandleStripeWebhook(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *WebhookHandler) checkoutCompleted(ctx context.Context, w http.ResponseWriter, event stripe.Event) {
+	h.repos.Logger.Debug().Msg("Processing checkout.session.completed")
+	
 	var session stripe.CheckoutSession
 
 	if err := json.Unmarshal(event.Data.Raw, &session); err != nil {
@@ -73,26 +75,32 @@ func (h *WebhookHandler) checkoutCompleted(ctx context.Context, w http.ResponseW
 	}
 
 	// extract metadata
-	accountID := session.Metadata["account_id"]
+	accountID := session.Metadata["credit_account_id"]
+	
+	if accountID == "" {
+		h.repos.Logger.Error().Msg("credit_account_id missing from metadata")
+		errorResponse(w, http.StatusBadRequest, "missing credit_account_id in metadata")
+		return
+	}
+	
 	amountInKobo := session.AmountTotal
 
 	credits := h.stripe.CalculateCredits(amountInKobo)
 
-	var accountUUID pgtype.UUID
-
 	// parse account id
-	err := accountUUID.Scan(accountID)
+	accountUUID, err := utils.StringToPgtype(accountID)
 
 	if err != nil {
-		h.repos.Logger.Error().Err(err).Msg("failed to parse account id")
-		errorResponse(w, http.StatusBadRequest, "invalid account id")
+		h.repos.Logger.Error().Err(err).Str("credit_account_id", accountID).Msg("failed to parse account id")
+		errorResponse(w, http.StatusBadRequest, "invalid ID")	
 		return
 	}
 
-	// top up account (idempoent through user id)
+	// top up account (idempotent through user id)
 	err = h.credit.TopUpAccount(ctx, accountUUID, amountInKobo, int32(credits), session.ID)
 
 	if err != nil {
+		h.repos.Logger.Error().Err(err).Msg("TopUpAccount failed")
 		if appErr, ok := errors.IsAppError(err); ok {
 			appErr.HTTPError(w)
 			return
@@ -101,12 +109,17 @@ func (h *WebhookHandler) checkoutCompleted(ctx context.Context, w http.ResponseW
 		return
 	}
 
+	h.repos.Logger.Debug().Msg("Top up successful, creating webhook record")
+
 	// record processed webhook
 	h.credit.CreateWebhookRecord(ctx, event.ID, "stripe", string(event.Type))
 
+	h.repos.Logger.Debug().Msg("Checkout completed successfully")
+	
 	w.WriteHeader(http.StatusOK)
 	json.NewEncoder(w).Encode(map[string]string{"status": "success", "message": "checkout completed"})
 }
+
 
 func (h *WebhookHandler) handleCheckoutExpired(ctx context.Context, w http.ResponseWriter, event stripe.Event) {
 	// Mark purchase as failed if expired

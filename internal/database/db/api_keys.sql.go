@@ -65,6 +65,55 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, 
 	return i, err
 }
 
+const getAPIKeyByPrefix = `-- name: GetAPIKeyByPrefix :one
+SELECT 
+    ak.id, ak.proxy_id, ak.key_hash, ak.key_prefix, ak.name, ak.is_active, ak.last_used_at, ak.created_at,
+    p.target_url,
+    p.cost_per_request_kobo,
+    p.rate_limit_rps,
+    p.owner_id
+FROM api_keys ak
+JOIN proxies p ON ak.proxy_id = p.id
+WHERE ak.key_prefix = $1 
+AND ak.is_active = true 
+AND p.is_active = true
+`
+
+type GetAPIKeyByPrefixRow struct {
+	ID                 pgtype.UUID        `json:"id"`
+	ProxyID            pgtype.UUID        `json:"proxy_id"`
+	KeyHash            string             `json:"key_hash"`
+	KeyPrefix          string             `json:"key_prefix"`
+	Name               *string            `json:"name"`
+	IsActive           bool               `json:"is_active"`
+	LastUsedAt         pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	TargetUrl          string             `json:"target_url"`
+	CostPerRequestKobo int32              `json:"cost_per_request_kobo"`
+	RateLimitRps       int32              `json:"rate_limit_rps"`
+	OwnerID            pgtype.UUID        `json:"owner_id"`
+}
+
+func (q *Queries) GetAPIKeyByPrefix(ctx context.Context, keyPrefix string) (GetAPIKeyByPrefixRow, error) {
+	row := q.db.QueryRow(ctx, getAPIKeyByPrefix, keyPrefix)
+	var i GetAPIKeyByPrefixRow
+	err := row.Scan(
+		&i.ID,
+		&i.ProxyID,
+		&i.KeyHash,
+		&i.KeyPrefix,
+		&i.Name,
+		&i.IsActive,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.TargetUrl,
+		&i.CostPerRequestKobo,
+		&i.RateLimitRps,
+		&i.OwnerID,
+	)
+	return i, err
+}
+
 const getAPIKeysByProxy = `-- name: GetAPIKeysByProxy :many
 SELECT id, proxy_id, key_hash, key_prefix, name, is_active, last_used_at, created_at FROM api_keys WHERE proxy_id = $1 ORDER BY created_at DESC
 `

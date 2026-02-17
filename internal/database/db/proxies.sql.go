@@ -12,9 +12,9 @@ import (
 )
 
 const createProxy = `-- name: CreateProxy :one
-INSERT INTO proxies (owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps)
-VALUES ($1, $2, $3, $4, $5)
-RETURNING id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at
+INSERT INTO proxies (owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, documentation_url)
+VALUES ($1, $2, $3, $4, $5, $6)
+RETURNING id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at, documentation_url
 `
 
 type CreateProxyParams struct {
@@ -23,6 +23,7 @@ type CreateProxyParams struct {
 	TargetUrl          string      `json:"target_url"`
 	CostPerRequestKobo int32       `json:"cost_per_request_kobo"`
 	RateLimitRps       int32       `json:"rate_limit_rps"`
+	DocumentationUrl   *string     `json:"documentation_url"`
 }
 
 func (q *Queries) CreateProxy(ctx context.Context, arg CreateProxyParams) (Proxy, error) {
@@ -32,6 +33,7 @@ func (q *Queries) CreateProxy(ctx context.Context, arg CreateProxyParams) (Proxy
 		arg.TargetUrl,
 		arg.CostPerRequestKobo,
 		arg.RateLimitRps,
+		arg.DocumentationUrl,
 	)
 	var i Proxy
 	err := row.Scan(
@@ -44,6 +46,7 @@ func (q *Queries) CreateProxy(ctx context.Context, arg CreateProxyParams) (Proxy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DocumentationUrl,
 	)
 	return i, err
 }
@@ -58,7 +61,7 @@ func (q *Queries) DeleteProxy(ctx context.Context, id pgtype.UUID) error {
 }
 
 const getActiveProxyByID = `-- name: GetActiveProxyByID :one
-SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at FROM proxies WHERE id = $1 AND is_active = true
+SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at, documentation_url FROM proxies WHERE id = $1 AND is_active = true
 `
 
 func (q *Queries) GetActiveProxyByID(ctx context.Context, id pgtype.UUID) (Proxy, error) {
@@ -74,12 +77,13 @@ func (q *Queries) GetActiveProxyByID(ctx context.Context, id pgtype.UUID) (Proxy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DocumentationUrl,
 	)
 	return i, err
 }
 
 const getProxiesByOwner = `-- name: GetProxiesByOwner :many
-SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at FROM proxies WHERE owner_id = $1 ORDER BY created_at DESC
+SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at, documentation_url FROM proxies WHERE owner_id = $1 ORDER BY created_at DESC
 `
 
 func (q *Queries) GetProxiesByOwner(ctx context.Context, ownerID pgtype.UUID) ([]Proxy, error) {
@@ -101,6 +105,7 @@ func (q *Queries) GetProxiesByOwner(ctx context.Context, ownerID pgtype.UUID) ([
 			&i.IsActive,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.DocumentationUrl,
 		); err != nil {
 			return nil, err
 		}
@@ -113,7 +118,7 @@ func (q *Queries) GetProxiesByOwner(ctx context.Context, ownerID pgtype.UUID) ([
 }
 
 const getProxyByID = `-- name: GetProxyByID :one
-SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at FROM proxies WHERE id = $1
+SELECT id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at, documentation_url FROM proxies WHERE id = $1
 `
 
 func (q *Queries) GetProxyByID(ctx context.Context, id pgtype.UUID) (Proxy, error) {
@@ -129,15 +134,16 @@ func (q *Queries) GetProxyByID(ctx context.Context, id pgtype.UUID) (Proxy, erro
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DocumentationUrl,
 	)
 	return i, err
 }
 
 const updateProxy = `-- name: UpdateProxy :one
 UPDATE proxies 
-SET name = $2, target_url = $3, cost_per_request_kobo = $4, rate_limit_rps = $5, is_active = $6, updated_at = NOW()
+SET name = $2, target_url = $3, cost_per_request_kobo = $4, rate_limit_rps = $5, is_active = $6, documentation_url = $7, updated_at = NOW()
 WHERE id = $1
-RETURNING id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at
+RETURNING id, owner_id, name, target_url, cost_per_request_kobo, rate_limit_rps, is_active, created_at, updated_at, documentation_url
 `
 
 type UpdateProxyParams struct {
@@ -147,6 +153,7 @@ type UpdateProxyParams struct {
 	CostPerRequestKobo int32       `json:"cost_per_request_kobo"`
 	RateLimitRps       int32       `json:"rate_limit_rps"`
 	IsActive           bool        `json:"is_active"`
+	DocumentationUrl   *string     `json:"documentation_url"`
 }
 
 func (q *Queries) UpdateProxy(ctx context.Context, arg UpdateProxyParams) (Proxy, error) {
@@ -157,6 +164,7 @@ func (q *Queries) UpdateProxy(ctx context.Context, arg UpdateProxyParams) (Proxy
 		arg.CostPerRequestKobo,
 		arg.RateLimitRps,
 		arg.IsActive,
+		arg.DocumentationUrl,
 	)
 	var i Proxy
 	err := row.Scan(
@@ -169,6 +177,7 @@ func (q *Queries) UpdateProxy(ctx context.Context, arg UpdateProxyParams) (Proxy
 		&i.IsActive,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.DocumentationUrl,
 	)
 	return i, err
 }

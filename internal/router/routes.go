@@ -33,6 +33,9 @@ func NewRouter(handler *handlers.Handler, appMiddleware *middlewares.Middleware,
 		r.Get("/callback", handler.Auth.Callback)
 	})
 
+	// Webhooks
+	r.Post("/webhooks/stripe", handler.Webhook.HandleStripeWebhook)
+
 	// Protected routes
 	r.Group(func(r chi.Router) {
 		// Auth middleware
@@ -51,7 +54,7 @@ func NewRouter(handler *handlers.Handler, appMiddleware *middlewares.Middleware,
 			r.Use(appMiddleware.CreditCheckMiddleware.CreditCheck)
 			r.Use(appMiddleware.RateLimitMiddleware.RateLimit)
 
-			r.Post("/proxy", handler.Gateway.ProxyRequest)
+			r.Handle("/proxy", handler.Gateway.ProxyRequest())
 		})
 
 		// ApiKey routes
@@ -70,9 +73,6 @@ func NewRouter(handler *handlers.Handler, appMiddleware *middlewares.Middleware,
 			r.Delete("/{id}", handler.Proxy.DeleteProxy)
 		})
 	})
-
-	// Webhooks
-	r.Post("/webhooks/stripe", handler.Webhook.HandleStripeWebhook)
 
 	return r
 }

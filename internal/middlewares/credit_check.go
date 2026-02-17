@@ -21,7 +21,7 @@ func NewCreditCheckMiddleware(repos *repositories.Repositories, credit *services
 
 func (m *CreditCheckMiddleware) CreditCheck(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		apiKey := r.Context().Value("api_key").(db.GetActiveAPIKeyByHashRow)
+		apiKey := r.Context().Value("api_key").(db.GetAPIKeyByPrefixRow)
 
 		if !m.credit.HasSufficientBalance(r.Context(), apiKey.OwnerID, int64(apiKey.CostPerRequestKobo)) {
 			errors.ErrInsufficientFunds().HTTPError(w)

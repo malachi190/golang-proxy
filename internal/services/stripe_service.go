@@ -29,7 +29,7 @@ func (s *StripeService) CalculateCredits(kobo int64) int64 {
 }
 
 // CreateChekoutSession creates a new checkout session
-func (s *StripeService) CreateCheckoutSession(accountID string, kobo int64, customerEmail string) (*stripe.CheckoutSession, error) {
+func (s *StripeService) CreateCheckoutSession(creditAccountID string, kobo int64, customerEmail string) (*stripe.CheckoutSession, error) {
 	// minimum ₦1 = 100 kobo
 	if kobo < 100 {
 		return nil, fmt.Errorf("minimum purchase is ₦1")
@@ -59,7 +59,7 @@ func (s *StripeService) CreateCheckoutSession(accountID string, kobo int64, cust
 		SuccessURL: stripe.String("http://localhost:3000/dashboard?success=true&session_id={CHECKOUT_SESSION_ID}"), // frontend url
 		CancelURL:  stripe.String("http://localhost:3000/dashboard?canceled=true"),
 		Metadata: map[string]string{
-			"account_id":  accountID,
+			"credit_account_id":  creditAccountID,
 			"amount_kobo": fmt.Sprintf("%d", kobo),
 			"credits":     fmt.Sprintf("%d", s.CalculateCredits(kobo)),
 		},
@@ -73,5 +73,7 @@ func (s *StripeService) GetSession(sessionID string) (*stripe.CheckoutSession, e
 }
 
 func (s *StripeService) ConstructEvent(payload []byte, signature string) (stripe.Event, error) {
-	return webhook.ConstructEvent(payload, signature, s.config.StripeWebhookSecret)
+	return webhook.ConstructEventWithOptions(payload, signature, s.config.StripeWebhookSecret, webhook.ConstructEventOptions{
+		IgnoreAPIVersionMismatch: true,
+	})
 }

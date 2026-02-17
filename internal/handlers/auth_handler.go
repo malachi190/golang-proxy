@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"time"
 
@@ -21,6 +23,7 @@ type AuthHandler struct {
 	repos       *repositories.Repositories
 	authService *services.AuthService
 	oauthConfig *oauth2.Config
+	httpClient  *http.Client
 }
 
 type githubUser struct {
@@ -31,6 +34,24 @@ type githubUser struct {
 }
 
 func NewAuthHandler(repos *repositories.Repositories, authService *services.AuthService, cfg *config.Config) *AuthHandler {
+	// force IPv6 dialer
+	dialer := &net.Dialer{
+		Timeout:   30 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+
+	// custom transport preferring IPv6
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			// Force "tcp4" instead of "tcp" (which tries IPv6 first)
+			return dialer.DialContext(ctx, "tcp4", addr)
+		},
+	}
+
+	httpClient := &http.Client{
+		Transport: transport,
+	}
+
 	oauthConfig := &oauth2.Config{
 		ClientID:     cfg.GithubClientID,
 		ClientSecret: cfg.GithubClientSecret,
@@ -43,6 +64,7 @@ func NewAuthHandler(repos *repositories.Repositories, authService *services.Auth
 		repos:       repos,
 		authService: authService,
 		oauthConfig: oauthConfig,
+		httpClient:  httpClient,
 	}
 }
 
@@ -66,46 +88,45 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	url := h.oauthConfig.AuthCodeURL(state)
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+	authURL := h.oauthConfig.AuthCodeURL(state)
+
+	http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
 }
 
 func (h *AuthHandler) Callback(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// get state from url param
-	state := r.URL.Query().Get("state")
+	// use custom http client for token exchange
+	ctx = context.WithValue(ctx, oauth2.HTTPClient, h.httpClient)
 
+	state := r.URL.Query().Get("state")
 	if state == "" {
-		h.repos.Logger.Error().Msg("oauth state not set")
 		appErrorResponse(w, errors.NewBadRequestError("missing state"))
 		return
 	}
 
-	// validate state
 	stateKey := utils.GetStateKey(state)
-
-	// verify state exists and delete it at the same time
 	exists, err := h.repos.Redis.GetDel(ctx, stateKey).Result()
-
 	if err == redis.Nil || exists == "" {
-		h.repos.Logger.Error().Err(err).Msg("state invalid or expired")
 		appErrorResponse(w, errors.NewBadRequestError("Invalid or expired state"))
 		return
 	}
 
-	if err != nil {
-		h.repos.Logger.Error().Err(err).Msg("failed to verify state")
-		appErrorResponse(w, errors.NewInternalError("Something went wrong"))
+	// get code from url param
+	code := r.URL.Query().Get("code")
+
+	if code == "" {
+		h.repos.Logger.Error().Msg("oauth code not set")
+		appErrorResponse(w, errors.NewBadRequestError("missing code"))
 		return
 	}
 
 	// exchange state for token
-	token, err := h.oauthConfig.Exchange(ctx, state)
+	token, err := h.oauthConfig.Exchange(ctx, code)
 
 	if err != nil {
-		h.repos.Logger.Error().Err(err).Msg("failed to complete state exchange")
-		appErrorResponse(w, errors.NewInternalError("Something went wrong"))
+		h.repos.Logger.Error().Err(err).Msg("token exchange failed")
+		appErrorResponse(w, errors.NewInternalError("Github authentication failed"))
 		return
 	}
 

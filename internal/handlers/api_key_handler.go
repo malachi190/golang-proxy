@@ -6,7 +6,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
 	"github.com/malachi190/proxy-creds-backend/internal/database/db"
 	"github.com/malachi190/proxy-creds-backend/internal/middlewares"
 	"github.com/malachi190/proxy-creds-backend/internal/repositories"
@@ -59,18 +59,18 @@ func (h *ApiKeyHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// verify proxy belongs to user
-	var proxyID pgtype.UUID
-
-	err := proxyID.Scan(req.ProxyID)
+	proxyID, err := uuid.Parse(req.ProxyID)
 
 	if err != nil {
 		appErrorResponse(w, errors.NewBadRequestError("invalid proxyID"))
 		return
 	}
 
-	proxy, err := h.repos.Queries.GetProxyByID(ctx, proxyID)
+	proxy, err := h.repos.Queries.GetProxyByID(ctx, utils.UUIDToPgtype(proxyID))
 
-	if err != nil || proxy.OwnerID != claims.UserID {
+	ownerID, _ := utils.PgtypeToUUID(proxy.OwnerID)
+
+	if err != nil || ownerID != claims.UserID {
 		appErrorResponse(w, errors.NewNotFoundError("proxy not found"))
 		return
 	}
@@ -92,7 +92,7 @@ func (h *ApiKeyHandler) CreateKey(w http.ResponseWriter, r *http.Request) {
 
 	// store in db
 	apiKey, err := h.repos.Queries.CreateAPIKey(ctx, db.CreateAPIKeyParams{
-		ProxyID:   proxyID,
+		ProxyID:   utils.UUIDToPgtype(proxyID),
 		KeyHash:   hashKey,
 		KeyPrefix: prefix,
 		Name:      &req.Name,
@@ -124,9 +124,7 @@ func (h *ApiKeyHandler) ListKeys(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var proxyID pgtype.UUID
-
-	err := proxyID.Scan(proxyIdStr)
+	proxyID, err := utils.StringToPgtype(proxyIdStr)
 
 	if err != nil {
 		appErrorResponse(w, errors.NewBadRequestError("invalid proxyID"))
@@ -149,9 +147,7 @@ func (h *ApiKeyHandler) RevokeKey(w http.ResponseWriter, r *http.Request) {
 
 	keyIdStr := chi.URLParam(r, "id")
 
-	var apiKeyID pgtype.UUID
-
-	err := apiKeyID.Scan(keyIdStr)
+	apiKeyID, err := utils.StringToPgtype(keyIdStr)
 
 	if err != nil {
 		appErrorResponse(w, errors.NewBadRequestError("invalid apiKeyID"))

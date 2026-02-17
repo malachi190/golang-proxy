@@ -7,7 +7,7 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/google/uuid"
 	"github.com/malachi190/proxy-creds-backend/internal/config"
 	"github.com/malachi190/proxy-creds-backend/pkg/errors"
 )
@@ -27,9 +27,8 @@ type contextKey string
 const ContextKeyUser = contextKey("user")
 
 type UserClaims struct {
-	UserID   pgtype.UUID `json:"user_id"`
+	UserID   uuid.UUID `json:"user_id"`
 	Email    string      `json:"email"`
-	GithubID string      `json:"github_id"`
 	*jwt.RegisteredClaims
 }
 

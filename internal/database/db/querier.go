@@ -23,6 +23,7 @@ type Querier interface {
 	DeleteProxy(ctx context.Context, id pgtype.UUID) error
 	FailCreditPurchase(ctx context.Context, id pgtype.UUID) error
 	GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, error)
+	GetAPIKeyByPrefix(ctx context.Context, keyPrefix string) (GetAPIKeyByPrefixRow, error)
 	GetAPIKeysByProxy(ctx context.Context, proxyID pgtype.UUID) ([]ApiKey, error)
 	GetActiveAPIKeyByHash(ctx context.Context, keyHash string) (GetActiveAPIKeyByHashRow, error)
 	GetActiveProxyByID(ctx context.Context, id pgtype.UUID) (Proxy, error)

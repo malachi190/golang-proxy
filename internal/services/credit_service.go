@@ -13,6 +13,7 @@ import (
 )
 
 type CreditService struct {
+	stripe *StripeService
 	repos *repositories.Repositories
 	redis *redis.Client
 }
@@ -55,7 +56,10 @@ func (s *CreditService) HasSufficientBalance(ctx context.Context, accountID pgty
 		return false
 	}
 
-	return balance >= amount
+	// calculate credits
+	credits := s.stripe.CalculateCredits(amount)
+
+	return balance >= credits
 }
 
 // DeductCredits atomic debit with optimistic locking
@@ -126,7 +130,7 @@ func (s *CreditService) TopUpAccount(ctx context.Context, accountID pgtype.UUID,
 		account, err := r.Queries.GetCreditAccountForUpdate(ctx, accountID)
 
 		if err != nil {
-			return errors.NewNotFoundError("credit account not found")
+			return errors.NewNotFoundError("credit account")
 		}
 
 		description := "credit"
