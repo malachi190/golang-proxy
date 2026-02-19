@@ -44,8 +44,8 @@ func Load() *Config {
 	}
 
 	// Load environment variables
-	if err := k.Load(env.Provider("", ".", func(s string) string {
-		return strings.Replace(strings.ToLower(s), "_", ".", -1)
+	if err := k.Load(env.Provider("", "_", func(s string) string {
+		return strings.ToLower(s)
 	}), nil); err != nil {
 		log.Fatalf("[config] error loading env vars: %v", err)
 	}
